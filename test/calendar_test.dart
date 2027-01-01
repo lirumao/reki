@@ -1,3 +1,4 @@
+import 'package:reki/sheets.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -23,11 +24,10 @@ void main() {
       Holiday('节', d, d + 1, ''),
       for (int i = 0; i < 100; i++) Event('$i', '单日', d, d),
     ];
-    final week = Week(rows, d, 3);
-    expect(week.segments.length, 3);
-    expect(week.hidden, [99, 0, 0, 0, 0, 0, 0]);
-    expect(Week(rows, d + 7, 1).segments.single.right, 2);
-    expect(Week(rows, d - 7, 1).segments.single.left, 5);
+    final week = Week(rows, d);
+    expect(week.segments.length, 102);
+    expect(Week(rows, d + 7).segments.single.right, 2);
+    expect(Week(rows, d - 7).segments.single.left, 5);
   });
   late Directory dir;
   late Store store;
@@ -142,7 +142,7 @@ void main() {
       );
     }
   });
-  testWidgets('单日长按、编辑、点按完成、左滑撤销和溢出数量', (t) async {
+  testWidgets('单日长按、编辑、点按完成、左滑撤销和完整展示', (t) async {
     t.view.devicePixelRatio = 1;
     t.view.physicalSize = const Size(390, 844);
     final d = parse('2027-04-12');
@@ -176,12 +176,61 @@ void main() {
     expect(store.items.single.title, '读书');
     await store.merge([for (int i = 0; i < 7; i++) Event('t$i', '任务$i', d, d)]);
     await t.pumpAndSettle();
-    final count = find.textContaining('+');
-    expect(count, findsOneWidget);
-    final visible = find.textContaining('任务').evaluate().length + 1;
-    expect(t.widget<Text>(count).data, '+${8 - visible}');
-    await t.tap(count);
+    expect(find.textContaining("+"), findsNothing);
+    expect(find.textContaining("任务"), findsNWidgets(7));
+    await t.tap(find.text("12"));
     await t.pumpAndSettle();
     expect(find.byType(Dismissible), findsNWidgets(8));
+  });
+  testWidgets('单周续页、完整标题、跨月往返和文字对比度', (t) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(360, 640);
+    final d = parse('2027-04-12');
+    final title = '读书会' * 110;
+    await store.merge([
+      for (int i = 0; i < 48; i++) Event('t$i', '任务$i', d, d),
+      Event('long', title, d, d),
+    ]);
+    await t.pumpWidget(Reki(store, fontFamily: 'CalendarTest', now: date(d)));
+    await t.pumpAndSettle();
+    final context = t.element(find.byType(Scaffold));
+    final ink = Theme.of(context).colorScheme.onSurface;
+    double ratio(Color text, Color bg) =>
+        (bg.computeLuminance() + .05) / (text.computeLuminance() + .05);
+    for (final color in [...palette(context), Colors.white]) {
+      expect(ratio(ink, color), greaterThanOrEqualTo(4.5));
+    }
+    expect(ratio(muted(context), Colors.white), greaterThanOrEqualTo(4.5));
+    final seen = <String>[];
+    Future<void> swipe(double dx) async {
+      await t.flingFrom(const Offset(180, 320), Offset(dx, 0), 850);
+      await t.pumpAndSettle();
+    }
+
+    final counter = find.textContaining(RegExp(r'^\d+ / \d+$'));
+    final total = int.parse(t.widget<Text>(counter).data!.split('/').last);
+    expect(total, greaterThan(2));
+    for (int i = 1; i <= total; i++) {
+      expect(find.text('$i / $total'), findsOneWidget);
+      seen.addAll(
+        t.widgetList<Text>(find.byType(Text)).map((w) => w.data ?? ''),
+      );
+      await swipe(-290);
+    }
+    expect(
+      seen.where((s) => s.startsWith('任务')),
+      unorderedEquals([for (int i = 0; i < 48; i++) '任务$i']),
+    );
+    expect(
+      seen
+          .where(
+            (s) => s.startsWith('读') || s.startsWith('书') || s.startsWith('会'),
+          )
+          .join(),
+      title,
+    );
+    expect(find.textContaining('05', findRichText: true), findsWidgets);
+    await swipe(290);
+    expect(find.text('$total / $total'), findsOneWidget);
   });
 }

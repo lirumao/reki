@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'model.dart';
+import 'pagination.dart';
 import 'store.dart';
 import 'sheets.dart';
 
@@ -17,13 +18,12 @@ class Calendar extends StatefulWidget {
 class _CalendarState extends State<Calendar> {
   int index(DateTime t) => (t.year - 2000) * 12 + t.month - 1;
   late int page = index(widget.now);
-  late final controller = PageController(initialPage: page);
+  int part = 0;
   Month month(int i) => Month(2000, i + 1);
-  @override
-  void dispose() {
-    controller.dispose();
-    super.dispose();
-  }
+  void go(int target, [int section = 0]) => setState(() {
+    page = target;
+    part = section;
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -43,13 +43,13 @@ class _CalendarState extends State<Calendar> {
                   child: GestureDetector(
                     onDoubleTap: () {
                       HapticFeedback.lightImpact();
-                      controller.jumpToPage(index(widget.now));
+                      go(index(widget.now));
                     },
                     onTap: () async {
                       HapticFeedback.lightImpact();
                       final target = await choose(context, widget.store, m);
                       if (target != null && mounted) {
-                        controller.jumpToPage(index(target));
+                        go(index(target));
                       }
                     },
                     child: Padding(
@@ -103,21 +103,102 @@ class _CalendarState extends State<Calendar> {
                 Expanded(
                   child: ListenableBuilder(
                     listenable: widget.store,
-                    builder: (context, _) => PageView.builder(
-                      controller: controller,
-                      itemCount: 1212,
-                      onPageChanged: (i) {
-                        if (i != page) {
-                          HapticFeedback.selectionClick();
-                          setState(() => page = i);
+                    builder: (context, _) => LayoutBuilder(
+                      builder: (context, constraints) {
+                        final header = max(
+                          36.0,
+                          MediaQuery.textScalerOf(context).scale(32),
+                        );
+                        List<MonthPage> plan(int i) {
+                          List<MonthPage> layout(double reserve) => paginate(
+                            context,
+                            month(i),
+                            widget.store.all,
+                            Size(
+                              constraints.maxWidth,
+                              constraints.maxHeight - reserve,
+                            ),
+                            header,
+                          );
+                          final all = layout(0);
+                          return all.length == 1 ? all : layout(26);
                         }
+
+                        final current = plan(page);
+                        final section = min(part, current.length - 1);
+                        final before = section > 0 || page > 0;
+                        final after =
+                            section + 1 < current.length || page < 1211;
+                        final center = before ? 1 : 0;
+                        return _Window(
+                          key: ValueKey((page, section, center)),
+                          center: center,
+                          shift: (delta) {
+                            HapticFeedback.selectionClick();
+                            final n = section + delta;
+                            if (n < 0) {
+                              go(page - 1, plan(page - 1).length - 1);
+                            } else if (n >= current.length) {
+                              go(page + 1);
+                            } else {
+                              go(page, n);
+                            }
+                          },
+                          children: [
+                            for (
+                              int delta = before ? -1 : 0;
+                              delta <= (after ? 1 : 0);
+                              delta++
+                            )
+                              Builder(
+                                builder: (context) {
+                                  final n = section + delta;
+                                  final target =
+                                      page +
+                                      (n < 0
+                                          ? -1
+                                          : n >= current.length
+                                          ? 1
+                                          : 0);
+                                  final pages = target == page
+                                      ? current
+                                      : plan(target);
+                                  final k = n < 0
+                                      ? pages.length - 1
+                                      : n >= current.length
+                                      ? 0
+                                      : n;
+                                  return Column(
+                                    children: [
+                                      Expanded(
+                                        child: Grid(
+                                          month(target),
+                                          day(widget.now),
+                                          widget.store,
+                                          pages[k],
+                                          header,
+                                        ),
+                                      ),
+                                      if (pages.length > 1)
+                                        SizedBox(
+                                          height: 26,
+                                          child: Center(
+                                            child: Text(
+                                              '${k + 1} / ${pages.length}',
+                                              style: TextStyle(
+                                                color: muted(context),
+                                                fontSize: 12,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  );
+                                },
+                              ),
+                          ],
+                        );
                       },
-                      itemBuilder: (_, i) => Grid(
-                        month(i),
-                        day(widget.now),
-                        widget.store,
-                        key: ValueKey(i),
-                      ),
                     ),
                   ),
                 ),
@@ -130,11 +211,60 @@ class _CalendarState extends State<Calendar> {
   }
 }
 
+class _Window extends StatefulWidget {
+  final int center;
+  final ValueChanged<int> shift;
+  final List<Widget> children;
+  const _Window({
+    super.key,
+    required this.center,
+    required this.shift,
+    required this.children,
+  });
+  @override
+  State<_Window> createState() => _WindowState();
+}
+
+class _WindowState extends State<_Window> {
+  late final controller = PageController(
+    initialPage: widget.center,
+    keepPage: false,
+  );
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      NotificationListener<ScrollEndNotification>(
+        onNotification: (notification) {
+          if (notification.depth == 0) {
+            final delta = controller.page!.round() - widget.center;
+            if (delta != 0) widget.shift(delta);
+          }
+          return false;
+        },
+        child: PageView(controller: controller, children: widget.children),
+      );
+}
+
 class Grid extends StatefulWidget {
   final Month month;
   final int today;
   final Store store;
-  const Grid(this.month, this.today, this.store, {super.key});
+  final MonthPage rows;
+  final double header;
+
+  const Grid(
+    this.month,
+    this.today,
+    this.store,
+    this.rows,
+    this.header, {
+    super.key,
+  });
   @override
   State<Grid> createState() => _GridState();
 }
@@ -148,11 +278,26 @@ class _GridState extends State<Grid> {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
-      final m = widget.month, w = box.maxWidth / 7, h = box.maxHeight / m.weeks;
-      int hit(Offset p) =>
-          m.start +
-          (p.dy / h).floor().clamp(0, m.weeks - 1) * 7 +
-          (p.dx / w).floor().clamp(0, 6);
+      final m = widget.month, w = box.maxWidth / 7, head = widget.header;
+      final rows = widget.rows;
+      final extra =
+          max(
+            0.0,
+            box.maxHeight -
+                rows.fold<double>(0, (sum, row) => sum + row.height),
+          ) /
+          rows.length;
+      int hit(Offset p) {
+        double y = 0;
+        for (final row in rows) {
+          y += row.height + extra;
+          if (p.dy < y || row == rows.last) {
+            return row.start + (p.dx / w).floor().clamp(0, 6);
+          }
+        }
+        return rows.last.start;
+      }
+
       void select(Offset p) {
         final d = hit(p);
         if (focus != d) {
@@ -166,14 +311,6 @@ class _GridState extends State<Grid> {
 
       final lo = min(anchor ?? -100000, focus ?? -100000),
           hi = max(anchor ?? -100000, focus ?? -100000);
-      final head = min(36.0, h * .48), step = (h * .18).clamp(15.0, 24.0);
-      final capacity = max(0, ((h - head - 15) / step).floor());
-      final events = widget.store.all
-          .where((e) => e.end >= m.start && e.start < m.start + 7 * m.weeks)
-          .toList();
-      final motion = MediaQuery.disableAnimationsOf(context)
-          ? Duration.zero
-          : const Duration(milliseconds: 210);
       return RawGestureDetector(
         behavior: HitTestBehavior.opaque,
         gestures: {
@@ -197,13 +334,12 @@ class _GridState extends State<Grid> {
         },
         child: Column(
           children: [
-            for (int i = 0; i < m.weeks; i++)
+            for (final row in rows)
               SizedBox(
-                height: h,
+                height: row.height + extra,
                 child: Builder(
                   builder: (context) {
-                    final start = m.start + i * 7,
-                        week = Week(events, m.start + i * 7, capacity);
+                    final start = row.start;
                     return Stack(
                       children: [
                         if (lo < start + 7 && hi >= start)
@@ -264,80 +400,51 @@ class _GridState extends State<Grid> {
                                                     m.first.month
                                               ? (dark(context)
                                                     ? const Color(0xff595d58)
-                                                    : const Color(0xffcecec9))
+                                                    : const Color(0xff606067))
                                               : null,
                                         ),
                                       ),
                                     ),
                                   ),
-                                  if (week.hidden[j] > 0)
-                                    Positioned(
-                                      top: head + capacity * step,
-                                      height: min(
-                                        15,
-                                        h - head - capacity * step,
-                                      ),
-                                      child: FittedBox(
-                                        child: Text(
-                                          '+${week.hidden[j]}',
-                                          style: TextStyle(
-                                            color: muted(context),
-                                            fontSize: 11,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
                                 ],
                               ),
                             ),
                           ),
-                        for (final s in week.segments)
-                          AnimatedPositioned(
-                            key: ValueKey((s.event is Holiday, s.event.id)),
-                            duration: motion,
-                            curve: Curves.easeOut,
+                        for (final (segment: s, :top, :height, :title)
+                            in row.bands)
+                          Positioned(
                             left: s.left * w + 1,
                             right: (6 - s.right) * w + 1,
-                            top: head + s.lane * step,
-                            height: step - 2,
+                            top: top,
+                            height: height,
                             child: GestureDetector(
                               onTap: () =>
                                   openEvent(context, widget.store, s.event),
-                              child: TweenAnimationBuilder<double>(
-                                duration: motion,
-                                tween: Tween(
-                                  begin: 0,
-                                  end: s.event.done ? 0.48 : 1,
+                              child: Container(
+                                alignment: Alignment.centerLeft,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 4,
                                 ),
-                                builder: (context, value, child) =>
-                                    Opacity(opacity: value, child: child),
-                                child: Container(
-                                  alignment: Alignment.centerLeft,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 4,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: palette(context)[s.event.color],
-                                    borderRadius: BorderRadius.horizontal(
-                                      left: Radius.circular(
-                                        s.event.start < start ? 0 : 5,
-                                      ),
-                                      right: Radius.circular(
-                                        s.event.end > start + 6 ? 0 : 5,
-                                      ),
+                                decoration: BoxDecoration(
+                                  color: palette(context)[s.event.color],
+                                  borderRadius: BorderRadius.horizontal(
+                                    left: Radius.circular(
+                                      s.event.start < start ? 0 : 5,
+                                    ),
+                                    right: Radius.circular(
+                                      s.event.end > start + 6 ? 0 : 5,
                                     ),
                                   ),
-                                  child: Text(
-                                    s.event.title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      height: 1.05,
-                                      fontSize: min(12, step * .61),
-                                      decoration: s.event.done
-                                          ? TextDecoration.lineThrough
-                                          : null,
-                                    ),
+                                ),
+                                child: Text(
+                                  title,
+                                  style: bandStyle.copyWith(
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.onSurface,
+                                    decoration: s.event.done
+                                        ? TextDecoration.lineThrough
+                                        : null,
                                   ),
                                 ),
                               ),

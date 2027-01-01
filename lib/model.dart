@@ -94,9 +94,8 @@ typedef Segment = ({Event event, int left, int right, int lane});
 
 class Week {
   final segments = <Segment>[];
-  final hidden = List.filled(7, 0);
-  Week(Iterable<Event> events, int start, int capacity) {
-    final lanes = List.filled(capacity, 0);
+  Week(Iterable<Event> events, int start) {
+    final lanes = <int>[];
     int priority(Event e) => e is Holiday
         ? 0
         : e.end > e.start
@@ -118,15 +117,13 @@ class Week {
     for (final e in items) {
       final l = max(0, e.start - start), r = min(6, e.end - start);
       final mask = ((1 << (r - l + 1)) - 1) << l;
-      final i = lanes.indexWhere((bits) => bits & mask == 0);
+      var i = lanes.indexWhere((bits) => bits & mask == 0);
       if (i < 0) {
-        for (int j = l; j <= r; j++) {
-          hidden[j]++;
-        }
-      } else {
-        lanes[i] |= mask;
-        segments.add((event: e, left: l, right: r, lane: i));
+        i = lanes.length;
+        lanes.add(0);
       }
+      lanes[i] |= mask;
+      segments.add((event: e, left: l, right: r, lane: i));
     }
   }
 }

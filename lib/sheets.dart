@@ -8,7 +8,7 @@ import 'model.dart';
 import 'store.dart';
 
 bool dark(BuildContext c) => Theme.of(c).brightness == Brightness.dark;
-Color muted(BuildContext c) => Color(dark(c) ? 0xffaaafa7 : 0xff8e8e93);
+Color muted(BuildContext c) => Color(dark(c) ? 0xffaaafa7 : 0xff636369);
 List<Color> palette(BuildContext c) =>
     (dark(c)
             ? [
@@ -20,12 +20,12 @@ List<Color> palette(BuildContext c) =>
                 0xff404342,
               ]
             : [
-                0xffd0e0f4,
-                0xffd2e6d9,
-                0xffe3dbef,
-                0xfff1e2c8,
-                0xffefcfca,
-                0xffe9e8e4,
+                0xffbad3ef,
+                0xffbcdcca,
+                0xffd8cbea,
+                0xffedd6b1,
+                0xffecc2bb,
+                0xffdcdcd7,
               ])
         .map(Color.new)
         .toList();

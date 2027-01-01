@@ -15,17 +15,26 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "cn.lirumao.reki"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
-        versionCode = flutter.versionCode
+        // Flutter adds up to 4000 for ABI-specific APKs.
+        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toInt()?.let {
+            Math.multiplyExact(it, 10000)
+        } ?: flutter.versionCode
         versionName = flutter.versionName
     }
 
-    val hasKey = System.getenv("REKI_KEYSTORE") != null
+    val hasKey = !System.getenv("REKI_KEYSTORE").isNullOrBlank()
+    val preview = !hasKey && System.getenv("GITHUB_ACTIONS") == "true" &&
+        System.getenv("GITHUB_REF_TYPE") != "tag"
+    if (!hasKey && !preview) {
+        tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+            doFirst { error("Release builds require the production keystore") }
+        }
+    }
     if (hasKey) {
         signingConfigs.create("production") {
             storeFile = file(System.getenv("REKI_KEYSTORE"))
@@ -35,10 +44,13 @@ android {
         }
     }
     buildTypes {
+        debug { applicationIdSuffix = ".debug" }
         release {
-            signingConfig = signingConfigs.getByName(if (hasKey) "production" else "debug")
-            if (!hasKey) {
-                applicationIdSuffix = ".test.preview11"
+            if (hasKey) {
+                signingConfig = signingConfigs.getByName("production")
+            } else if (preview) {
+                signingConfig = signingConfigs.getByName("debug")
+                applicationIdSuffix = ".test.preview12"
                 versionNameSuffix = "-test"
             }
         }
