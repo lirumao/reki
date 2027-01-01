@@ -216,7 +216,6 @@ class _CalendarState extends State<Calendar> {
                         identity: (page, section),
                         center: center,
                         shift: (delta) {
-                          HapticFeedback.selectionClick();
                           final n = section + delta;
                           if (n < 0) {
                             go(page - 1, plan(page - 1).length - 1);
@@ -287,7 +286,15 @@ class _WindowState extends State<_Window> {
           }
           return false;
         },
-        child: PageView(controller: controller, children: widget.children),
+        child: PageView(
+          controller: controller,
+          onPageChanged: (index) {
+            if (index != widget.center) {
+              HapticFeedback.selectionClick();
+            }
+          },
+          children: widget.children,
+        ),
       );
 }
 
