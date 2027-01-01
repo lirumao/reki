@@ -66,6 +66,14 @@ void main() {
     expect(store.items.single.done, true);
     expect(store.items.single.title, '读书会');
   });
+  test('调休文案与上班标记', () async {
+    final work = store.official.where((e) => e.notes.contains('调休'));
+    expect(work, isNotEmpty);
+    for (final e in work) {
+      expect(e.title, '调休');
+      expect(e.notes.contains('调休上班'), isFalse);
+    }
+  });
   testWidgets('月历渲染与手势', (t) async {
     t.view.devicePixelRatio = 1;
     t.view.physicalSize = const Size(390, 844);
@@ -107,8 +115,10 @@ void main() {
     await t.pumpAndSettle();
     expect(store.items.last.end, d + 20);
     t.view.resetViewInsets();
+    final pager = t.state(find.byType(PageView));
     await t.flingFrom(first, const Offset(-300, 0), 800);
     await t.pumpAndSettle();
+    expect(t.state(find.byType(PageView)), same(pager));
     expect(find.textContaining('05', findRichText: true), findsWidgets);
     expect(haptics, contains('HapticFeedbackType.mediumImpact'));
     expect(haptics.last, 'HapticFeedbackType.selectionClick');
@@ -181,6 +191,40 @@ void main() {
     await t.tap(find.text("12"));
     await t.pumpAndSettle();
     expect(find.byType(Dismissible), findsNWidgets(8));
+  });
+  testWidgets('编辑已有日程时可确认删除', (t) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(390, 844);
+    final d = parse('2027-04-12');
+    await store.merge([Event('meet', '见面', d, d)]);
+    await t.pumpWidget(Reki(store, fontFamily: 'CalendarTest', now: date(d)));
+    await t.pumpAndSettle();
+    await t.tap(find.text('见面'));
+    await t.pumpAndSettle();
+    expect(find.widgetWithText(TextButton, '删除'), findsOneWidget);
+    await t.tap(find.widgetWithText(TextButton, '删除'));
+    await t.pumpAndSettle();
+    expect(find.text('删除这条日程？'), findsOneWidget);
+    final dialog = find.byType(AlertDialog);
+    await t.tap(
+      find.descendant(
+        of: dialog,
+        matching: find.widgetWithText(TextButton, '取消'),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(store.items, hasLength(1));
+    await t.tap(find.widgetWithText(TextButton, '删除'));
+    await t.pumpAndSettle();
+    await t.tap(
+      find.descendant(
+        of: dialog,
+        matching: find.widgetWithText(TextButton, '删除'),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(store.items, isEmpty);
+    expect(find.text('见面'), findsNothing);
   });
   testWidgets('单周续页、完整标题、跨月往返和文字对比度', (t) async {
     t.view.devicePixelRatio = 1;
