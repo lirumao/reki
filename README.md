@@ -1,6 +1,6 @@
 # Reki
 
-离线中文月历。1.3.1 使用纯白界面，即使系统开启深色模式也保持白底。日期按本地年月日记录，区间包含首尾两天。无需账号，首次启动仅显示节假日。
+离线中文月历。1.3.2 使用纯白界面，即使系统开启深色模式也保持白底。日期按本地年月日记录，区间包含首尾两天。无需账号，首次启动仅显示节假日。
 
 [下载 Nightly](https://github.com/lirumao/reki/releases/tag/nightly) · [所有版本](https://github.com/lirumao/reki/releases) · [构建记录](https://github.com/lirumao/reki/actions/workflows/ci.yml)
 
