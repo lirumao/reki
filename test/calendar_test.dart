@@ -1,4 +1,5 @@
 import 'package:reki/sheets.dart';
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -73,6 +74,64 @@ void main() {
       expect(e.title, '调休');
       expect(e.notes.contains('调休上班'), isFalse);
     }
+  });
+  test('传统节日、公历节日与浮动节日', () {
+    String titleOn(String day) =>
+        store.official.singleWhere((e) => e.has(parse(day))).title;
+    expect(titleOn('2000-01-14'), '腊八节');
+    expect(titleOn('2014-02-14'), '元宵节、情人节');
+    expect(titleOn('2022-09-10'), '中秋节、教师节');
+    expect(titleOn('2028-01-25'), '除夕');
+    expect(titleOn('2028-01-26'), '春节');
+    expect(titleOn('2028-02-14'), '情人节');
+    expect(titleOn('2028-05-14'), '母亲节');
+    expect(titleOn('2028-06-18'), '父亲节');
+    expect(titleOn('2028-08-26'), '七夕节');
+    expect(titleOn('2028-10-03'), '中秋节');
+    expect(titleOn('2028-11-23'), '感恩节');
+    expect(titleOn('2028-12-25'), '圣诞节');
+    expect(titleOn('2100-12-25'), '圣诞节');
+    final valentine = store.official.where((e) => e.has(parse('2026-02-14')));
+    expect(valentine.map((e) => e.title), containsAll(['情人节', '调休']));
+  });
+  test('节日缓存按版本取新并回退到安装包数据', () async {
+    Future<void> initWithCache(String? raw) async {
+      await store.db.close();
+      store = Store.memory();
+      if (raw != null) {
+        await store.db.customStatement(
+          'INSERT OR REPLACE INTO calendar_cache VALUES (1,?)',
+          [raw],
+        );
+      }
+      await store.init();
+    }
+
+    String only(String version) => jsonEncode({
+      'dataDate': version,
+      'festivals': {
+        '2000-01-01': ['测试节'],
+      },
+      'breaks': [],
+      'work': [],
+      'sources': [],
+    });
+
+    await initWithCache(only('2000-01-01'));
+    expect(store.official.any((e) => e.title == '情人节'), isTrue);
+    final updated = await store.db
+        .customSelect('SELECT data FROM calendar_cache WHERE id=1')
+        .getSingle();
+    expect(
+      dataDate(updated.read<String>('data')),
+      dataDate(await rootBundle.loadString('assets/holidays/cn.json')),
+    );
+
+    await initWithCache(only('2099-01-01'));
+    expect(store.official.single.title, '测试节');
+
+    await initWithCache('{bad');
+    expect(store.official.any((e) => e.title == '情人节'), isTrue);
   });
   testWidgets('月历渲染与手势', (t) async {
     t.view.devicePixelRatio = 1;

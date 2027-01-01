@@ -8,7 +8,7 @@
 
 <img src="test/month.png" width="320" alt="四月月历的 Flutter 测试渲染">
 
-截图由 Flutter Widget 测试渲染，含测试日程，使用 Noto Sans CJK 字体子集。设备上采用系统字体。
+截图由 Flutter Widget 测试渲染，含测试日程，使用 Noto Sans SC 字体子集。设备上采用系统字体。
 
 ## 操作
 
@@ -51,6 +51,8 @@ base64 < "$HOME/reki.jks" | tr -d '\n' | gh secret set ANDROID_KEYSTORE_BASE64 -
 
 ## 中国大陆节假日
 
-数据整理日期 2027-01-01。依据国务院办公厅 [2024](https://www.gov.cn/zhengce/zhengceku/202310/content_6911528.htm)、[2025](https://www.gov.cn/zhengce/zhengceku/202411/content_6986383.htm)、[2026](https://www.gov.cn/zhengce/zhengceku/202511/content_7047091.htm)、[2027](https://www.gov.cn/zhengce/zhengceku/202611/content_7085102.htm) 年通知，参考 [holiday-cn](https://github.com/NateScarlet/holiday-cn) 的日期整理。2000 至 2100 年节日本日采用公历及 lunar_python 1.5.2 计算的农历和清明节气。上述四年之外仅列节日本日。
+数据整理日期 2027-01-02。放假与调休依据国务院办公厅 [2024](https://www.gov.cn/zhengce/zhengceku/202310/content_6911528.htm)、[2025](https://www.gov.cn/zhengce/zhengceku/202411/content_6986383.htm)、[2026](https://www.gov.cn/zhengce/zhengceku/202511/content_7047091.htm)、[2027](https://www.gov.cn/zhengce/zhengceku/202611/content_7085102.htm) 年通知，参考 [holiday-cn](https://github.com/NateScarlet/holiday-cn) 的日期整理。上述四年之外仅列节日本日。
 
-维护 assets/holidays/cn.json 中的 festivals（本日）、breaks（放假起止及名称）、work（上班日期及关联节日）和 sources（通知网址）。发布到 main 后，在年月浮层点“更新节假日”从 GitHub 下载并缓存。离线使用上次缓存或安装包内数据。更新不上传个人日程。
+2000 至 2100 年节日本日由 tool/gen_festivals.py 按规则预生成，包含法定节日（元旦、除夕、春节、清明节、劳动节、端午节、中秋节、国庆节）以及元宵节、七夕节、重阳节、腊八节、情人节、妇女节、植树节、愚人节、青年节、母亲节、儿童节、父亲节、建党节、建军节、教师节、感恩节、万圣节、平安夜、圣诞节。不收录南北日期不同的小年，也不扩展其他 24 节气。脚本使用 tool/requirements.txt 固定的 lunar_python 1.5.2 计算农历与清明，只重写 festivals 和 dataDate，保留手工维护的 breaks、work 和 sources。
+
+维护 assets/holidays/cn.json 中的 dataDate（数据日期）、festivals（本日）、breaks（放假起止及名称）、work（上班日期及关联节日）和 sources（通知网址）。应用启动时比较缓存与安装包内的 dataDate，取较新者，旧缓存或损坏缓存回退到安装包数据。发布到 main 后，在年月浮层点“更新节假日”从 GitHub 下载并缓存，远端版本较旧时不会覆盖本地数据。离线使用上次缓存或安装包内数据。更新不上传个人日程。
