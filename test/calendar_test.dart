@@ -192,6 +192,34 @@ void main() {
     await t.pumpAndSettle();
     expect(find.byType(Dismissible), findsNWidgets(8));
   });
+  testWidgets('翻页越过中线时立即震动且不重复', (t) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(390, 844);
+    final haptics = <String>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'HapticFeedback.vibrate') {
+            haptics.add(call.arguments as String);
+          }
+          return null;
+        });
+    final d = parse('2027-04-12');
+    await t.pumpWidget(Reki(store, fontFamily: 'CalendarTest', now: date(d)));
+    await t.pumpAndSettle();
+    int selections() =>
+        haptics.where((h) => h == 'HapticFeedbackType.selectionClick').length;
+    final before = selections();
+    final g = await t.startGesture(const Offset(330, 400));
+    await t.pump();
+    await g.moveBy(const Offset(-40, 0));
+    await t.pump();
+    await g.moveTo(const Offset(60, 400));
+    await t.pump();
+    expect(selections(), before + 1);
+    await g.up();
+    await t.pumpAndSettle();
+    expect(selections(), before + 1);
+  });
   testWidgets('编辑已有日程时可确认删除', (t) async {
     t.view.devicePixelRatio = 1;
     t.view.physicalSize = const Size(390, 844);
