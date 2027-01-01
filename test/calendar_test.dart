@@ -1,0 +1,115 @@
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:reki/main.dart';
+import 'package:reki/model.dart';
+import 'package:reki/store.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test('四至六周、闰年和跨年', () {
+    expect(
+      [Month(2026, 2).weeks, Month(2024, 2).weeks, Month(2025, 3).weeks],
+      [4, 5, 6],
+    );
+    expect(iso(parse('2024-02-28') + 1), '2024-02-29');
+    expect(iso(parse('2026-12-31') + 1), '2027-01-01');
+  });
+  test('跨月跨周与密集重叠', () {
+    final d = parse('2027-01-31');
+    final rows = [
+      Event('a', '跨月', d - 2, d + 9),
+      Holiday('节', d, d + 1, ''),
+      for (int i = 0; i < 100; i++) Event('$i', '单日', d, d),
+    ];
+    final week = Week(rows, d, 3);
+    expect(week.segments.length, 3);
+    expect(week.hidden, [99, 0, 0, 0, 0, 0, 0]);
+    expect(Week(rows, d + 7, 1).segments.single.right, 2);
+    expect(Week(rows, d - 7, 1).segments.single.left, 5);
+  });
+  late Directory dir;
+  late Store store;
+  setUpAll(() async {
+    final loader = FontLoader('Ahem')
+      ..addFont(
+        File(
+          'test/fonts/calendar.otf',
+        ).readAsBytes().then((v) => ByteData.sublistView(v)),
+      );
+    await loader.load();
+  });
+  setUp(() async {
+    dir = Directory.systemTemp.createTempSync();
+    store = Store.memory();
+    await store.init();
+  });
+  tearDown(() async {
+    await store.db.close();
+    dir.deleteSync(recursive: true);
+  });
+  test('写入、修改、完成、删除和撤销后重开数据库', () async {
+    await store.db.close();
+    store = Store(File('${dir.path}/db'));
+    await store.init();
+    final e = Event('x', '读书', 3, 5);
+    await store.save(e);
+    await store.save(Event.read({...e.toJson(), 'title': '读书会'}).toggle());
+    final saved = store.items.single;
+    await store.remove(saved);
+    expect(store.items, isEmpty);
+    await store.save(saved);
+    await store.db.close();
+    store = Store(File('${dir.path}/db'));
+    await store.init();
+    expect(store.items.single.done, true);
+    expect(store.items.single.title, '读书会');
+  });
+  testWidgets('月历渲染与手势', (t) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(390, 844);
+    final d = parse('2027-04-01');
+    expect(store.official.singleWhere((e) => e.has(d + 4)).title, '清明节');
+    await store.merge([
+      Event('1', '设计评审', d + 11, d + 15),
+      Event('2', '读书会', d + 4, d + 4, color: 2),
+      Event('3', '山野徒步', d + 22, d + 24, color: 1),
+      Event('4', '体检', d + 8, d + 8, color: 3),
+      Event('5', '摄影展', d + 17, d + 19, color: 2),
+    ]);
+    await t.pumpWidget(Reki(store, now: date(d + 7)));
+    await t.pumpAndSettle();
+    await expectLater(find.byType(Scaffold), matchesGoldenFile('month.png'));
+    final first = t.getCenter(find.text('12'));
+    final last = t.getCenter(find.text('21'));
+    final g = await t.startGesture(last);
+    await t.pump(const Duration(milliseconds: 450));
+    await g.moveTo(first);
+    await t.pump();
+    await g.up();
+    await t.pumpAndSettle();
+    expect(find.text('2027-04-12'), findsOneWidget);
+    expect(find.text('2027-04-21'), findsOneWidget);
+    t.view.viewInsets = FakeViewPadding(bottom: 320);
+    await t.enterText(find.byType(TextFormField), '取花');
+    await t.tap(find.text('完成'));
+    await t.pumpAndSettle();
+    expect(store.items.last.end, d + 20);
+    t.view.resetViewInsets();
+    await t.flingFrom(first, const Offset(-300, 0), 800);
+    await t.pumpAndSettle();
+    expect(find.textContaining('05', findRichText: true), findsWidgets);
+    t.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    t.platformDispatcher.textScaleFactorTestValue = 1.8;
+    for (final size in [
+      const Size(320, 568),
+      const Size(412, 960),
+      const Size(640, 320),
+    ]) {
+      t.view.physicalSize = size;
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+    }
+  });
+}
