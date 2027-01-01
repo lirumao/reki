@@ -220,6 +220,161 @@ void main() {
     await t.pumpAndSettle();
     expect(selections(), before + 1);
   });
+  testWidgets('越过中线未松手时标题同步更新，回弹恢复且不重复震动', (t) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(390, 844);
+    final haptics = <String>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'HapticFeedback.vibrate') {
+            haptics.add(call.arguments as String);
+          }
+          return null;
+        });
+    final d = parse('2027-04-12');
+    await t.pumpWidget(Reki(store, fontFamily: 'CalendarTest', now: date(d)));
+    await t.pumpAndSettle();
+    int selections() =>
+        haptics.where((h) => h == 'HapticFeedbackType.selectionClick').length;
+    final before = selections();
+    expect(find.textContaining('04  /  2027'), findsOneWidget);
+    final g = await t.startGesture(const Offset(330, 400));
+    await t.pump();
+    await g.moveBy(const Offset(-40, 0));
+    await t.pump();
+    expect(selections(), before);
+    expect(find.textContaining('04  /  2027'), findsOneWidget);
+    await g.moveTo(const Offset(60, 400));
+    await t.pump();
+    expect(selections(), before + 1);
+    expect(find.textContaining('05  /  2027'), findsOneWidget);
+    await g.moveTo(const Offset(330, 400));
+    await t.pump();
+    expect(selections(), before + 1);
+    expect(find.textContaining('04  /  2027'), findsOneWidget);
+    await g.up();
+    await t.pumpAndSettle();
+    expect(selections(), before + 1);
+    expect(find.textContaining('04  /  2027'), findsOneWidget);
+    await t.flingFrom(const Offset(330, 400), const Offset(-300, 0), 800);
+    await t.pumpAndSettle();
+    expect(selections(), before + 2);
+    expect(find.textContaining('05  /  2027'), findsOneWidget);
+  });
+  testWidgets('连续翻页保持控制器与页面状态且不重新居中', (t) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(390, 844);
+    final haptics = <String>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'HapticFeedback.vibrate') {
+            haptics.add(call.arguments as String);
+          }
+          return null;
+        });
+    final d = parse('2027-04-12');
+    await t.pumpWidget(Reki(store, fontFamily: 'CalendarTest', now: date(d)));
+    await t.pumpAndSettle();
+    final pager = t.state(find.byType(PageView));
+    final controller = t.widget<PageView>(find.byType(PageView)).controller!;
+    final start = controller.page!;
+    int selections() =>
+        haptics.where((h) => h == 'HapticFeedbackType.selectionClick').length;
+    var expectedHaptics = selections();
+    final months = ['04', '05', '06', '07', '08'];
+    for (var i = 1; i < months.length; i++) {
+      await t.flingFrom(const Offset(330, 400), const Offset(-300, 0), 800);
+      await t.pumpAndSettle();
+      expectedHaptics++;
+      expect(selections(), expectedHaptics);
+      expect(t.state(find.byType(PageView)), same(pager));
+      expect(
+        t.widget<PageView>(find.byType(PageView)).controller,
+        same(controller),
+      );
+      expect(controller.page, closeTo(start + i, 1e-6));
+      expect(find.textContaining('${months[i]}  /  2027'), findsOneWidget);
+    }
+    for (var i = months.length - 2; i >= 0; i--) {
+      await t.flingFrom(const Offset(60, 400), const Offset(300, 0), 800);
+      await t.pumpAndSettle();
+      expectedHaptics++;
+      expect(selections(), expectedHaptics);
+      expect(t.state(find.byType(PageView)), same(pager));
+      expect(controller.page, closeTo(start + i, 1e-6));
+      expect(find.textContaining('${months[i]}  /  2027'), findsOneWidget);
+    }
+  });
+  testWidgets('日程与尺寸变化重新分页时保持当前页和偏移', (t) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(360, 640);
+    final d = parse('2027-04-12');
+    await store.merge([
+      for (int i = 0; i < 48; i++) Event('t$i', '任务$i', d, d),
+    ]);
+    await t.pumpWidget(Reki(store, fontFamily: 'CalendarTest', now: date(d)));
+    await t.pumpAndSettle();
+    await t.flingFrom(const Offset(180, 320), const Offset(-290, 0), 850);
+    await t.pumpAndSettle();
+    final pager = t.state(find.byType(PageView));
+    final controller = t.widget<PageView>(find.byType(PageView)).controller!;
+    final page = controller.page!;
+    final counter = find.textContaining(RegExp(r'^2 / \d+$'));
+    expect(counter, findsOneWidget);
+    final label = t.widget<Text>(counter).data!;
+    await store.merge([
+      Event('other', '六月事项', parse('2027-06-01'), parse('2027-06-01')),
+    ]);
+    await t.pumpAndSettle();
+    expect(find.textContaining('04  /  2027'), findsOneWidget);
+    expect(find.text(label), findsOneWidget);
+    expect(t.state(find.byType(PageView)), same(pager));
+    expect(controller.page, closeTo(page, 1e-6));
+    t.view.physicalSize = const Size(412, 900);
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+    expect(find.textContaining('04  /  2027'), findsOneWidget);
+    expect(t.state(find.byType(PageView)), same(pager));
+    expect(controller.page, closeTo(page, 1e-6));
+  });
+  testWidgets('年月选择器跳转与 2000/2100 边界', (t) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(390, 844);
+    final d = parse('2027-04-12');
+    await t.pumpWidget(Reki(store, fontFamily: 'CalendarTest', now: date(d)));
+    await t.pumpAndSettle();
+    Future<void> jump(int yearIndex, String year, String month) async {
+      await t.tap(find.textContaining('  /  ', findRichText: true).first);
+      await t.pump(const Duration(milliseconds: 400));
+      await t.pumpAndSettle();
+      final strip = find.descendant(
+        of: find.byType(YearStrip),
+        matching: find.byType(PageView),
+      );
+      t.widget<PageView>(strip).controller!.jumpToPage(yearIndex);
+      await t.pumpAndSettle();
+      expect(find.text(year), findsOneWidget);
+      await t.tap(find.text(month));
+      await t.pumpAndSettle();
+    }
+
+    await jump(0, '2000', '1月');
+    expect(find.textContaining('01  /  2000'), findsOneWidget);
+    await t.flingFrom(const Offset(60, 400), const Offset(300, 0), 800);
+    await t.pumpAndSettle();
+    expect(find.textContaining('01  /  2000'), findsOneWidget);
+    await t.flingFrom(const Offset(330, 400), const Offset(-300, 0), 800);
+    await t.pumpAndSettle();
+    expect(find.textContaining('02  /  2000'), findsOneWidget);
+    await jump(100, '2100', '12月');
+    expect(find.textContaining('12  /  2100'), findsOneWidget);
+    await t.flingFrom(const Offset(330, 400), const Offset(-300, 0), 800);
+    await t.pumpAndSettle();
+    expect(find.textContaining('12  /  2100'), findsOneWidget);
+    await t.flingFrom(const Offset(60, 400), const Offset(300, 0), 800);
+    await t.pumpAndSettle();
+    expect(find.textContaining('11  /  2100'), findsOneWidget);
+  });
   testWidgets('编辑已有日程时可确认删除', (t) async {
     t.view.devicePixelRatio = 1;
     t.view.physicalSize = const Size(390, 844);
@@ -282,13 +437,16 @@ void main() {
     final counter = find.textContaining(RegExp(r'^\d+ / \d+$'));
     final total = int.parse(t.widget<Text>(counter).data!.split('/').last);
     expect(total, greaterThan(2));
+    expect(find.textContaining('04  /  2027'), findsOneWidget);
     for (int i = 1; i <= total; i++) {
+      expect(find.textContaining('04  /  2027'), findsOneWidget);
       expect(find.text('$i / $total'), findsOneWidget);
       seen.addAll(
         t.widgetList<Text>(find.byType(Text)).map((w) => w.data ?? ''),
       );
       await swipe(-290);
     }
+    expect(find.textContaining('05  /  2027'), findsOneWidget);
     expect(
       seen.where((s) => s.startsWith('任务')),
       unorderedEquals([for (int i = 0; i < 48; i++) '任务$i']),
@@ -301,8 +459,9 @@ void main() {
           .join(),
       title,
     );
-    expect(find.textContaining('05', findRichText: true), findsWidgets);
+    expect(find.textContaining('05  /  2027'), findsOneWidget);
     await swipe(290);
+    expect(find.textContaining('04  /  2027'), findsOneWidget);
     expect(find.text('$total / $total'), findsOneWidget);
   });
 }

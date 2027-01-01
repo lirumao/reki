@@ -7,6 +7,162 @@ import 'pagination.dart';
 import 'store.dart';
 import 'sheets.dart';
 
+const _logicalCenter = 1 << 20;
+const _logicalCount = _logicalCenter * 2 + 1;
+
+typedef _PageDesc = ({int month, int section});
+
+class _PageIndex {
+  final int Function(int month) sectionCount;
+  final Map<int, _PageDesc> _cache = {};
+  int _lo = 0;
+  int _hi = 0;
+  int? _first;
+  int? _last;
+
+  _PageIndex(this.sectionCount, int anchorLogical, _PageDesc anchor) {
+    reset(anchorLogical, anchor);
+  }
+
+  void reset(int anchorLogical, _PageDesc anchor) {
+    _cache
+      ..clear()
+      ..[anchorLogical] = anchor;
+    _lo = anchorLogical;
+    _hi = anchorLogical;
+    _first = null;
+    _last = null;
+  }
+
+  _PageDesc? at(int i) {
+    if (i < 0) return null;
+    if (_first != null && i < _first!) return null;
+    if (_last != null && i > _last!) return null;
+    final cached = _cache[i];
+    if (cached != null) return cached;
+    if (i > _hi) {
+      var d = _cache[_hi]!;
+      for (var k = _hi + 1; k <= i; k++) {
+        final next = _next(d);
+        if (next == null) {
+          _last = k - 1;
+          return null;
+        }
+        _cache[k] = next;
+        d = next;
+        _hi = k;
+      }
+      return d;
+    }
+    if (i < _lo) {
+      var d = _cache[_lo]!;
+      for (var k = _lo - 1; k >= i; k--) {
+        final prev = _prev(d);
+        if (prev == null) {
+          _first = k + 1;
+          return null;
+        }
+        _cache[k] = prev;
+        d = prev;
+        _lo = k;
+      }
+      return d;
+    }
+    return null;
+  }
+
+  _PageDesc? _next(_PageDesc d) {
+    if (d.section + 1 < sectionCount(d.month)) {
+      return (month: d.month, section: d.section + 1);
+    }
+    if (d.month >= 1211) return null;
+    return (month: d.month + 1, section: 0);
+  }
+
+  _PageDesc? _prev(_PageDesc d) {
+    if (d.section > 0) return (month: d.month, section: d.section - 1);
+    if (d.month <= 0) return null;
+    final m = d.month - 1;
+    return (month: m, section: max(0, sectionCount(m) - 1));
+  }
+}
+
+class _PagerPhysics extends PageScrollPhysics {
+  final _PageIndex index;
+  const _PagerPhysics(this.index, {super.parent});
+
+  @override
+  _PagerPhysics applyTo(ScrollPhysics? ancestor) =>
+      _PagerPhysics(index, parent: buildParent(ancestor));
+
+  @override
+  double applyBoundaryConditions(ScrollMetrics position, double value) {
+    final vp = position.viewportDimension;
+    if (vp > 0) {
+      final current = position.pixels / vp;
+      final target = value / vp;
+      if (target < current) {
+        final edge = target.floor();
+        if (index.at(edge) == null) {
+          var n = edge + 1;
+          while (index.at(n) == null && n <= current.ceil()) {
+            n++;
+          }
+          return value - n * vp;
+        }
+      } else if (target > current) {
+        final edge = target.ceil();
+        if (index.at(edge) == null) {
+          var n = edge - 1;
+          while (index.at(n) == null && n >= current.floor()) {
+            n--;
+          }
+          return value - n * vp;
+        }
+      }
+    }
+    return super.applyBoundaryConditions(position, value);
+  }
+
+  @override
+  Simulation? createBallisticSimulation(
+    ScrollMetrics position,
+    double velocity,
+  ) {
+    final vp = position.viewportDimension;
+    if (vp <= 0) return null;
+    final tol = toleranceFor(position);
+    var page = position.pixels / vp;
+    if (velocity < -tol.velocity) {
+      page -= .5;
+    } else if (velocity > tol.velocity) {
+      page += .5;
+    }
+    var target = page.round();
+    if (index.at(target) == null) {
+      final current = (position.pixels / vp).round();
+      target = index.at(current) != null ? current : target;
+      var step = current > target ? -1 : 1;
+      var guard = 0;
+      while (index.at(target) == null && guard++ < 4) {
+        target += step;
+      }
+      if (index.at(target) == null) return null;
+    }
+    final pixels = target * vp;
+    if (pixels != position.pixels) {
+      return ScrollSpringSimulation(
+        spring,
+        position.pixels,
+        pixels,
+        velocity,
+        tolerance: tol,
+      );
+    }
+    return null;
+  }
+}
+
 class Calendar extends StatefulWidget {
   final Store store;
   final DateTime now;
@@ -17,19 +173,28 @@ class Calendar extends StatefulWidget {
 
 class _CalendarState extends State<Calendar> {
   int index(DateTime t) => (t.year - 2000) * 12 + t.month - 1;
-  late int page = index(widget.now);
-  int part = 0;
-  final Map<int, List<MonthPage>> _plans = {};
-  String _layoutKey = '';
   Month month(int i) => Month(2000, i + 1);
-  void go(int target, [int section = 0]) => setState(() {
-    page = target;
-    part = section;
-  });
+  late _PageDesc _liveDesc = (month: index(widget.now), section: 0);
+  late final ValueNotifier<_PageDesc> _visible = ValueNotifier(_liveDesc);
+  final _plans = <int, List<MonthPage>>{};
+  final _controller = PageController(
+    initialPage: _logicalCenter,
+    keepPage: false,
+  );
+  late final _PageIndex _index;
+  int _livePage = _logicalCenter;
+  String _layoutKey = '';
+  Size _pageSize = Size.zero;
+  double _header = 0;
+  BuildContext? _layoutContext;
+  bool _pendingReset = false;
+  bool _hapticFired = false;
 
   @override
   void initState() {
     super.initState();
+    _index = _PageIndex(_sectionCount, _logicalCenter, _liveDesc);
+    _controller.addListener(_onScroll);
     widget.store.addListener(_storeChanged);
   }
 
@@ -46,17 +211,139 @@ class _CalendarState extends State<Calendar> {
   @override
   void dispose() {
     widget.store.removeListener(_storeChanged);
+    _controller.removeListener(_onScroll);
+    _controller.dispose();
+    _visible.dispose();
     super.dispose();
   }
 
   void _storeChanged() {
-    _plans.clear();
+    _pendingReset = true;
     if (mounted) setState(() {});
+  }
+
+  List<MonthPage> _plan(int i) => _plans.putIfAbsent(i, () {
+    List<MonthPage> layout(double reserve) => paginate(
+      _layoutContext!,
+      month(i),
+      widget.store.all,
+      Size(_pageSize.width, _pageSize.height - reserve),
+      _header,
+    );
+    final all = layout(0);
+    return all.length == 1 ? all : layout(26);
+  });
+
+  int _sectionCount(int m) => _plan(m).length;
+
+  void _setLive(_PageDesc desc, {required bool haptic}) {
+    _liveDesc = desc;
+    if (_visible.value != desc) _visible.value = desc;
+    if (haptic && !_hapticFired) {
+      _hapticFired = true;
+      HapticFeedback.selectionClick();
+    }
+    if (_plans.length > 24) {
+      _plans.removeWhere((m, _) => (m - desc.month).abs() > 4);
+    }
+  }
+
+  void _onScroll() {
+    if (!_controller.hasClients) return;
+    final position = _controller.position;
+    if (!position.hasPixels || !position.hasViewportDimension) return;
+    final page = _controller.page;
+    if (page == null) return;
+    final current = page.round();
+    final desc = _index.at(current);
+    if (desc == null) return;
+    if (current != _livePage) {
+      _livePage = current;
+      _setLive(desc, haptic: true);
+    }
+  }
+
+  void _resetPagination() {
+    final keep = _liveDesc;
+    _plans.clear();
+    final desc = (
+      month: keep.month,
+      section: min(keep.section, _sectionCount(keep.month) - 1),
+    );
+    final base = _controller.hasClients ? _livePage : _logicalCenter;
+    _index.reset(base, desc);
+    _livePage = base;
+    _liveDesc = desc;
+    _hapticFired = false;
+    if (_visible.value != desc) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _liveDesc == desc && _visible.value != desc) {
+          _visible.value = desc;
+        }
+      });
+    }
+  }
+
+  void go(int target, [int section = 0]) => setState(() {
+    final desc = (month: target, section: section);
+    _index.reset(_livePage, desc);
+    _liveDesc = desc;
+    _visible.value = desc;
+    _hapticFired = false;
+  });
+
+  bool _onScrollNotification(ScrollNotification notification) {
+    if (notification.depth != 0) return false;
+    if (notification is ScrollStartNotification) {
+      _hapticFired = false;
+    } else if (notification is ScrollEndNotification) {
+      final page = _controller.hasClients ? _controller.page : null;
+      if (page != null) {
+        final current = page.round();
+        final desc = _index.at(current);
+        if (desc != null && current != _livePage) {
+          _livePage = current;
+          _setLive(desc, haptic: false);
+        }
+      }
+      _hapticFired = false;
+    }
+    return false;
+  }
+
+  Widget _buildPage(BuildContext context, int logical) {
+    final desc = _index.at(logical);
+    if (desc == null) return const SizedBox.shrink();
+    final pages = _plan(desc.month);
+    final k = min(desc.section, pages.length - 1);
+    return Column(
+      key: ValueKey('$logical:${desc.month}:${desc.section}'),
+      children: [
+        Expanded(
+          child: Grid(
+            month(desc.month),
+            day(widget.now),
+            widget.store,
+            pages[k],
+            _header,
+          ),
+        ),
+        if (pages.length > 1)
+          SizedBox(
+            height: 26,
+            child: Center(
+              child: Text(
+                '${k + 1} / ${pages.length}',
+                style: TextStyle(color: muted(context), fontSize: 12),
+              ),
+            ),
+          ),
+      ],
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final m = month(page).first;
     final compact = MediaQuery.sizeOf(context).height < 550;
     return Scaffold(
       resizeToAvoidBottomInset: false,
@@ -69,47 +356,53 @@ class _CalendarState extends State<Calendar> {
               children: [
                 Align(
                   alignment: Alignment.centerLeft,
-                  child: GestureDetector(
-                    onDoubleTap: () {
-                      HapticFeedback.lightImpact();
-                      go(index(widget.now));
-                    },
-                    onTap: () async {
-                      HapticFeedback.lightImpact();
-                      final target = await choose(context, widget.store, m);
-                      if (target != null && mounted) {
-                        go(index(target));
-                      }
-                    },
-                    child: Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        12,
-                        compact ? 0 : 18,
-                        16,
-                        compact ? 0 : 14,
-                      ),
-                      child: Text.rich(
-                        TextSpan(
-                          text: m.month.toString().padLeft(2, '0'),
-                          style: TextStyle(
-                            fontSize: compact ? 28 : 46,
-                            fontWeight: FontWeight.w500,
-                            letterSpacing: -1.6,
+                  child: ValueListenableBuilder<_PageDesc>(
+                    valueListenable: _visible,
+                    builder: (context, desc, _) {
+                      final m = month(desc.month).first;
+                      return GestureDetector(
+                        onDoubleTap: () {
+                          HapticFeedback.lightImpact();
+                          go(index(widget.now));
+                        },
+                        onTap: () async {
+                          HapticFeedback.lightImpact();
+                          final target = await choose(context, widget.store, m);
+                          if (target != null && mounted) {
+                            go(index(target));
+                          }
+                        },
+                        child: Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            12,
+                            compact ? 0 : 18,
+                            16,
+                            compact ? 0 : 14,
                           ),
-                          children: [
+                          child: Text.rich(
                             TextSpan(
-                              text: '  /  ${m.year}',
+                              text: m.month.toString().padLeft(2, '0'),
                               style: TextStyle(
-                                fontSize: compact ? 14 : 17,
-                                letterSpacing: 0,
-                                fontWeight: FontWeight.w400,
-                                color: muted(context),
+                                fontSize: compact ? 28 : 46,
+                                fontWeight: FontWeight.w500,
+                                letterSpacing: -1.6,
                               ),
+                              children: [
+                                TextSpan(
+                                  text: '  /  ${m.year}',
+                                  style: TextStyle(
+                                    fontSize: compact ? 14 : 17,
+                                    letterSpacing: 0,
+                                    fontWeight: FontWeight.w400,
+                                    color: muted(context),
+                                  ),
+                                ),
+                              ],
                             ),
-                          ],
+                          ),
                         ),
-                      ),
-                    ),
+                      );
+                    },
                   ),
                 ),
                 Row(
@@ -136,96 +429,26 @@ class _CalendarState extends State<Calendar> {
                       final header = max(36.0, scaler.scale(32));
                       final layoutKey =
                           '${constraints.maxWidth}/${constraints.maxHeight}/$header/${scaler.scale(16)}';
-                      if (layoutKey != _layoutKey) {
-                        _layoutKey = layoutKey;
-                        _plans.clear();
+                      final layoutChanged = layoutKey != _layoutKey;
+                      _layoutKey = layoutKey;
+                      _header = header;
+                      _pageSize = Size(
+                        constraints.maxWidth,
+                        constraints.maxHeight,
+                      );
+                      _layoutContext = context;
+                      if (layoutChanged || _pendingReset) {
+                        _pendingReset = false;
+                        _resetPagination();
                       }
-                      List<MonthPage> plan(int i) => _plans.putIfAbsent(i, () {
-                        List<MonthPage> layout(double reserve) => paginate(
-                          context,
-                          month(i),
-                          widget.store.all,
-                          Size(
-                            constraints.maxWidth,
-                            constraints.maxHeight - reserve,
-                          ),
-                          header,
-                        );
-                        final all = layout(0);
-                        return all.length == 1 ? all : layout(26);
-                      });
-
-                      final current = plan(page);
-                      final section = min(part, current.length - 1);
-                      final before = section > 0 || page > 0;
-                      final after = section + 1 < current.length || page < 1211;
-                      final center = before ? 1 : 0;
-                      final children = <Widget>[];
-                      for (
-                        int delta = before ? -1 : 0;
-                        delta <= (after ? 1 : 0);
-                        delta++
-                      ) {
-                        final n = section + delta;
-                        final target =
-                            page +
-                            (n < 0
-                                ? -1
-                                : n >= current.length
-                                ? 1
-                                : 0);
-                        final pages = target == page ? current : plan(target);
-                        final k = n < 0
-                            ? pages.length - 1
-                            : n >= current.length
-                            ? 0
-                            : n;
-                        children.add(
-                          Column(
-                            children: [
-                              Expanded(
-                                child: Grid(
-                                  month(target),
-                                  day(widget.now),
-                                  widget.store,
-                                  pages[k],
-                                  header,
-                                ),
-                              ),
-                              if (pages.length > 1)
-                                SizedBox(
-                                  height: 26,
-                                  child: Center(
-                                    child: Text(
-                                      '${k + 1} / ${pages.length}',
-                                      style: TextStyle(
-                                        color: muted(context),
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        );
-                      }
-                      if (_plans.length > 16) {
-                        _plans.removeWhere((i, _) => (i - page).abs() > 3);
-                      }
-                      return _Window(
-                        identity: (page, section),
-                        center: center,
-                        shift: (delta) {
-                          final n = section + delta;
-                          if (n < 0) {
-                            go(page - 1, plan(page - 1).length - 1);
-                          } else if (n >= current.length) {
-                            go(page + 1);
-                          } else {
-                            go(page, n);
-                          }
-                        },
-                        children: children,
+                      return NotificationListener<ScrollNotification>(
+                        onNotification: _onScrollNotification,
+                        child: PageView.builder(
+                          controller: _controller,
+                          physics: _PagerPhysics(_index),
+                          itemCount: _logicalCount,
+                          itemBuilder: _buildPage,
+                        ),
                       );
                     },
                   ),
@@ -237,65 +460,6 @@ class _CalendarState extends State<Calendar> {
       ),
     );
   }
-}
-
-class _Window extends StatefulWidget {
-  final Object identity;
-  final int center;
-  final ValueChanged<int> shift;
-  final List<Widget> children;
-  const _Window({
-    required this.identity,
-    required this.center,
-    required this.shift,
-    required this.children,
-  });
-  @override
-  State<_Window> createState() => _WindowState();
-}
-
-class _WindowState extends State<_Window> {
-  late final controller = PageController(
-    initialPage: widget.center,
-    keepPage: false,
-  );
-  @override
-  void didUpdateWidget(covariant _Window oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.identity != oldWidget.identity && controller.hasClients) {
-      controller.jumpToPage(widget.center);
-    }
-  }
-
-  @override
-  void dispose() {
-    controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) =>
-      NotificationListener<ScrollEndNotification>(
-        onNotification: (notification) {
-          if (notification.depth == 0) {
-            final page = controller.page;
-            if (page != null) {
-              final delta = page.round() - widget.center;
-              if (delta != 0) widget.shift(delta);
-            }
-          }
-          return false;
-        },
-        child: PageView(
-          controller: controller,
-          onPageChanged: (index) {
-            if (index != widget.center) {
-              HapticFeedback.selectionClick();
-            }
-          },
-          children: widget.children,
-        ),
-      );
 }
 
 class Grid extends StatefulWidget {
