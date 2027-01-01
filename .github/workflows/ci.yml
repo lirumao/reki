@@ -56,7 +56,8 @@ jobs:
             : "${ANDROID_KEYSTORE_PASSWORD:?}" "${ANDROID_KEY_ALIAS:?}" "${ANDROID_KEY_PASSWORD:?}"
             export REKI_KEYSTORE="$RUNNER_TEMP/release.jks"
             trap 'rm -f "$REKI_KEYSTORE"' EXIT
-            printf %s "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$REKI_KEYSTORE"
+            printf %s "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | sed '1s/^\xEF\xBB\xBF//' | base64 -d > "$REKI_KEYSTORE"
+            keytool -list -keystore "$REKI_KEYSTORE" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
             echo '已使用仓库签名配置。' > dist/channel.txt
           else
             [[ "$GITHUB_REF_TYPE" != tag ]] || { echo 'Missing production signing secrets'; exit 1; }
