@@ -432,6 +432,51 @@ Future<void> edit(
                 ),
               ],
               if (error.isNotEmpty) Text(error),
+              if (old != null) ...[
+                const SizedBox(height: 4),
+                TextButton.icon(
+                  onPressed: saving
+                      ? null
+                      : () async {
+                          final confirmed = await showDialog<bool>(
+                            context: c,
+                            builder: (ctx) => AlertDialog(
+                              title: const Text('删除这条日程？'),
+                              content: Text(old.title),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.pop(ctx, false),
+                                  child: const Text('取消'),
+                                ),
+                                TextButton(
+                                  onPressed: () => Navigator.pop(ctx, true),
+                                  child: const Text('删除'),
+                                ),
+                              ],
+                            ),
+                          );
+                          if (confirmed != true || !c.mounted) return;
+                          set(() => saving = true);
+                          try {
+                            await store.remove(old);
+                            HapticFeedback.mediumImpact();
+                            if (c.mounted) Navigator.pop(c, true);
+                          } catch (_) {
+                            if (c.mounted) {
+                              set(() => error = '删除失败，请重试');
+                            }
+                          } finally {
+                            saving = false;
+                          }
+                        },
+                  icon: const Icon(Icons.delete_outline),
+                  label: const Text('删除'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: Theme.of(c).colorScheme.error,
+                    minimumSize: const Size.fromHeight(48),
+                  ),
+                ),
+              ],
               FilledButton(
                 onPressed: saving
                     ? null

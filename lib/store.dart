@@ -50,7 +50,7 @@ List<Holiday> holidays(String raw) {
   }
   for (final r in map['work']) {
     final d = parse(r[0]);
-    result.add(Holiday('调休上班', d, d, '${iso(d)}  ${r[1]}调休上班', work: true));
+    result.add(Holiday('调休', d, d, '${iso(d)}  ${r[1]}调休', work: true));
   }
   dates.forEach((d, n) => result.add(Holiday(n, d, d, '${iso(d)}  节日本日')));
   if (result.isEmpty) throw const FormatException();

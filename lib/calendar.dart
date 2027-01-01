@@ -19,11 +19,40 @@ class _CalendarState extends State<Calendar> {
   int index(DateTime t) => (t.year - 2000) * 12 + t.month - 1;
   late int page = index(widget.now);
   int part = 0;
+  final Map<int, List<MonthPage>> _plans = {};
+  String _layoutKey = '';
   Month month(int i) => Month(2000, i + 1);
   void go(int target, [int section = 0]) => setState(() {
     page = target;
     part = section;
   });
+
+  @override
+  void initState() {
+    super.initState();
+    widget.store.addListener(_storeChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant Calendar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.store != widget.store) {
+      oldWidget.store.removeListener(_storeChanged);
+      widget.store.addListener(_storeChanged);
+      _storeChanged();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.store.removeListener(_storeChanged);
+    super.dispose();
+  }
+
+  void _storeChanged() {
+    _plans.clear();
+    if (mounted) setState(() {});
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -101,105 +130,105 @@ class _CalendarState extends State<Calendar> {
                 ),
                 SizedBox(height: compact ? 3 : 15),
                 Expanded(
-                  child: ListenableBuilder(
-                    listenable: widget.store,
-                    builder: (context, _) => LayoutBuilder(
-                      builder: (context, constraints) {
-                        final header = max(
-                          36.0,
-                          MediaQuery.textScalerOf(context).scale(32),
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final scaler = MediaQuery.textScalerOf(context);
+                      final header = max(36.0, scaler.scale(32));
+                      final layoutKey =
+                          '${constraints.maxWidth}/${constraints.maxHeight}/$header/${scaler.scale(16)}';
+                      if (layoutKey != _layoutKey) {
+                        _layoutKey = layoutKey;
+                        _plans.clear();
+                      }
+                      List<MonthPage> plan(int i) => _plans.putIfAbsent(i, () {
+                        List<MonthPage> layout(double reserve) => paginate(
+                          context,
+                          month(i),
+                          widget.store.all,
+                          Size(
+                            constraints.maxWidth,
+                            constraints.maxHeight - reserve,
+                          ),
+                          header,
                         );
-                        List<MonthPage> plan(int i) {
-                          List<MonthPage> layout(double reserve) => paginate(
-                            context,
-                            month(i),
-                            widget.store.all,
-                            Size(
-                              constraints.maxWidth,
-                              constraints.maxHeight - reserve,
-                            ),
-                            header,
-                          );
-                          final all = layout(0);
-                          return all.length == 1 ? all : layout(26);
-                        }
+                        final all = layout(0);
+                        return all.length == 1 ? all : layout(26);
+                      });
 
-                        final current = plan(page);
-                        final section = min(part, current.length - 1);
-                        final before = section > 0 || page > 0;
-                        final after =
-                            section + 1 < current.length || page < 1211;
-                        final center = before ? 1 : 0;
-                        return _Window(
-                          key: ValueKey((page, section, center)),
-                          center: center,
-                          shift: (delta) {
-                            HapticFeedback.selectionClick();
-                            final n = section + delta;
-                            if (n < 0) {
-                              go(page - 1, plan(page - 1).length - 1);
-                            } else if (n >= current.length) {
-                              go(page + 1);
-                            } else {
-                              go(page, n);
-                            }
-                          },
-                          children: [
-                            for (
-                              int delta = before ? -1 : 0;
-                              delta <= (after ? 1 : 0);
-                              delta++
-                            )
-                              Builder(
-                                builder: (context) {
-                                  final n = section + delta;
-                                  final target =
-                                      page +
-                                      (n < 0
-                                          ? -1
-                                          : n >= current.length
-                                          ? 1
-                                          : 0);
-                                  final pages = target == page
-                                      ? current
-                                      : plan(target);
-                                  final k = n < 0
-                                      ? pages.length - 1
-                                      : n >= current.length
-                                      ? 0
-                                      : n;
-                                  return Column(
-                                    children: [
-                                      Expanded(
-                                        child: Grid(
-                                          month(target),
-                                          day(widget.now),
-                                          widget.store,
-                                          pages[k],
-                                          header,
-                                        ),
-                                      ),
-                                      if (pages.length > 1)
-                                        SizedBox(
-                                          height: 26,
-                                          child: Center(
-                                            child: Text(
-                                              '${k + 1} / ${pages.length}',
-                                              style: TextStyle(
-                                                color: muted(context),
-                                                fontSize: 12,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                    ],
-                                  );
-                                },
+                      final current = plan(page);
+                      final section = min(part, current.length - 1);
+                      final before = section > 0 || page > 0;
+                      final after = section + 1 < current.length || page < 1211;
+                      final center = before ? 1 : 0;
+                      final children = <Widget>[];
+                      for (
+                        int delta = before ? -1 : 0;
+                        delta <= (after ? 1 : 0);
+                        delta++
+                      ) {
+                        final n = section + delta;
+                        final target =
+                            page +
+                            (n < 0
+                                ? -1
+                                : n >= current.length
+                                ? 1
+                                : 0);
+                        final pages = target == page ? current : plan(target);
+                        final k = n < 0
+                            ? pages.length - 1
+                            : n >= current.length
+                            ? 0
+                            : n;
+                        children.add(
+                          Column(
+                            children: [
+                              Expanded(
+                                child: Grid(
+                                  month(target),
+                                  day(widget.now),
+                                  widget.store,
+                                  pages[k],
+                                  header,
+                                ),
                               ),
-                          ],
+                              if (pages.length > 1)
+                                SizedBox(
+                                  height: 26,
+                                  child: Center(
+                                    child: Text(
+                                      '${k + 1} / ${pages.length}',
+                                      style: TextStyle(
+                                        color: muted(context),
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
                         );
-                      },
-                    ),
+                      }
+                      if (_plans.length > 16) {
+                        _plans.removeWhere((i, _) => (i - page).abs() > 3);
+                      }
+                      return _Window(
+                        identity: (page, section),
+                        center: center,
+                        shift: (delta) {
+                          HapticFeedback.selectionClick();
+                          final n = section + delta;
+                          if (n < 0) {
+                            go(page - 1, plan(page - 1).length - 1);
+                          } else if (n >= current.length) {
+                            go(page + 1);
+                          } else {
+                            go(page, n);
+                          }
+                        },
+                        children: children,
+                      );
+                    },
                   ),
                 ),
               ],
@@ -212,11 +241,12 @@ class _CalendarState extends State<Calendar> {
 }
 
 class _Window extends StatefulWidget {
+  final Object identity;
   final int center;
   final ValueChanged<int> shift;
   final List<Widget> children;
   const _Window({
-    super.key,
+    required this.identity,
     required this.center,
     required this.shift,
     required this.children,
@@ -231,6 +261,14 @@ class _WindowState extends State<_Window> {
     keepPage: false,
   );
   @override
+  void didUpdateWidget(covariant _Window oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.identity != oldWidget.identity && controller.hasClients) {
+      controller.jumpToPage(widget.center);
+    }
+  }
+
+  @override
   void dispose() {
     controller.dispose();
     super.dispose();
@@ -241,8 +279,11 @@ class _WindowState extends State<_Window> {
       NotificationListener<ScrollEndNotification>(
         onNotification: (notification) {
           if (notification.depth == 0) {
-            final delta = controller.page!.round() - widget.center;
-            if (delta != 0) widget.shift(delta);
+            final page = controller.page;
+            if (page != null) {
+              final delta = page.round() - widget.center;
+              if (delta != 0) widget.shift(delta);
+            }
           }
           return false;
         },
@@ -275,11 +316,29 @@ class _GridState extends State<Grid> {
     anchor = null;
     focus = null;
   });
+
+  @override
+  void didUpdateWidget(covariant Grid oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.month.first != widget.month.first) {
+      anchor = null;
+      focus = null;
+    }
+  }
+
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
+      final theme = Theme.of(context);
+      final colors = palette(context);
+      final ink = theme.colorScheme.onSurface;
+      final paper = theme.scaffoldBackgroundColor;
+      final outside = dark(context)
+          ? const Color(0xff595d58)
+          : const Color(0xff606067);
       final m = widget.month, w = box.maxWidth / 7, head = widget.header;
       final rows = widget.rows;
+      final today = widget.today;
       final extra =
           max(
             0.0,
@@ -311,6 +370,51 @@ class _GridState extends State<Grid> {
 
       final lo = min(anchor ?? -100000, focus ?? -100000),
           hi = max(anchor ?? -100000, focus ?? -100000);
+
+      Widget dayCell(int start, int j) {
+        final cell = start + j;
+        final dateCell = date(cell);
+        final isToday = cell == today;
+        return Positioned(
+          left: w * j,
+          width: w,
+          top: 0,
+          bottom: 0,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => agenda(context, widget.store, cell),
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: Container(
+                width: head * .87,
+                height: head * .87,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: isToday ? ink : null,
+                ),
+                child: FittedBox(
+                  child: Text(
+                    '${dateCell.day}',
+                    style: TextStyle(
+                      fontSize: 17,
+                      letterSpacing: -.35,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                      fontWeight: FontWeight.w500,
+                      color: isToday
+                          ? paper
+                          : dateCell.month != m.first.month
+                          ? outside
+                          : null,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+
       return RawGestureDetector(
         behavior: HitTestBehavior.opaque,
         gestures: {
@@ -350,66 +454,12 @@ class _GridState extends State<Grid> {
                             bottom: 3,
                             child: DecoratedBox(
                               decoration: BoxDecoration(
-                                color: palette(
-                                  context,
-                                )[0].withValues(alpha: .55),
+                                color: colors[0].withValues(alpha: .55),
                                 borderRadius: BorderRadius.circular(12),
                               ),
                             ),
                           ),
-                        for (int j = 0; j < 7; j++)
-                          Positioned(
-                            left: w * j,
-                            width: w,
-                            top: 0,
-                            bottom: 0,
-                            child: GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onTap: () =>
-                                  agenda(context, widget.store, start + j),
-                              child: Stack(
-                                alignment: Alignment.topCenter,
-                                children: [
-                                  Container(
-                                    width: head * .87,
-                                    height: head * .87,
-                                    alignment: Alignment.center,
-                                    decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      color: start + j == widget.today
-                                          ? Theme.of(
-                                              context,
-                                            ).colorScheme.onSurface
-                                          : null,
-                                    ),
-                                    child: FittedBox(
-                                      child: Text(
-                                        '${date(start + j).day}',
-                                        style: TextStyle(
-                                          fontSize: 17,
-                                          letterSpacing: -.35,
-                                          fontFeatures: const [
-                                            FontFeature.tabularFigures(),
-                                          ],
-                                          fontWeight: FontWeight.w500,
-                                          color: start + j == widget.today
-                                              ? Theme.of(
-                                                  context,
-                                                ).scaffoldBackgroundColor
-                                              : date(start + j).month !=
-                                                    m.first.month
-                                              ? (dark(context)
-                                                    ? const Color(0xff595d58)
-                                                    : const Color(0xff606067))
-                                              : null,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
+                        for (int j = 0; j < 7; j++) dayCell(start, j),
                         for (final (segment: s, :top, :height, :title)
                             in row.bands)
                           Positioned(
@@ -426,7 +476,7 @@ class _GridState extends State<Grid> {
                                   horizontal: 4,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: palette(context)[s.event.color],
+                                  color: colors[s.event.color],
                                   borderRadius: BorderRadius.horizontal(
                                     left: Radius.circular(
                                       s.event.start < start ? 0 : 5,
@@ -439,9 +489,7 @@ class _GridState extends State<Grid> {
                                 child: Text(
                                   title,
                                   style: bandStyle.copyWith(
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.onSurface,
+                                    color: ink,
                                     decoration: s.event.done
                                         ? TextDecoration.lineThrough
                                         : null,
