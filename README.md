@@ -4,7 +4,7 @@
 
 [下载 Nightly](https://github.com/lirumao/reki/releases/tag/nightly) · [所有版本](https://github.com/lirumao/reki/releases) · [构建记录](https://github.com/lirumao/reki/actions/workflows/ci.yml)
 
-发布成功后，较新的安卓手机可选 [arm64](https://github.com/lirumao/reki/releases/download/nightly/reki-arm64-v8a.apk)，不确定架构时选 [通用 APK](https://github.com/lirumao/reki/releases/download/nightly/reki-universal.apk)。对照 SHA256SUMS 检查文件，在 Android 文件管理器中打开并按系统提示授权安装。先看发布说明确认签名渠道。
+发布成功后，下载 [arm64 APK](https://github.com/lirumao/reki/releases/download/nightly/reki-arm64-v8a.apk) 安装。对照 SHA256SUMS 检查文件，在 Android 文件管理器中打开并按系统提示授权安装。先看发布说明确认签名渠道。
 
 <img src="test/month.png" width="320" alt="四月月历的 Flutter 测试渲染">
 
@@ -36,7 +36,7 @@ Linux 上通过 flutter test --update-goldens 更新基准图，提交前人工�
 
 ## 构建与签名
 
-main、PR、手动触发及 v 开头的标签共用一个工作流。依次执行依赖锁定、格式、分析、测试和 APK 构建。成功后可在 Actions 下载 reki 产物。只有 push 的发布任务获得 contents 写权限。main 更新 nightly 预发行版，同一引用的新任务取消旧任务。版本标签必须为 vX.Y.Z 且与 pubspec.yaml 一致，额外构建 AAB 并生成发布说明。Android 构建号取同一工作流的 run_number 乘以 10000，预留分架构编号空间，勿删除重建工作流或回放旧版本覆盖新版。
+main、PR、手动触发及 v 开头的标签共用一个工作流。依次执行依赖锁定、格式、分析、测试和 arm64-v8a APK 构建。成功后可在 Actions 下载 reki 产物。只有 push 的发布任务获得 contents 写权限。main 更新 nightly 预发行版，同一引用的新任务取消旧任务。版本标签必须为 vX.Y.Z 且与 pubspec.yaml 一致，生成发布说明。Android 构建号取同一工作流的 run_number 乘以 10000，预留分架构编号空间，勿删除重建工作流或回放旧版本覆盖新版。
 
 在仓库外生成并安全备份密钥与密码。使用 JKS 可以分别设置两个密码。
 
