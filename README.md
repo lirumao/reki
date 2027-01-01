@@ -1,6 +1,6 @@
 # Reki
 
-离线中文月历。日期按本地年月日记录，区间包含首尾两天。无需账号，首次启动仅显示节假日。
+离线中文月历。1.1 使用纯白界面，即使系统开启深色模式也保持白底。日期按本地年月日记录，区间包含首尾两天。无需账号，首次启动仅显示节假日。
 
 [下载 Nightly](https://github.com/lirumao/reki/releases/tag/nightly) · [所有版本](https://github.com/lirumao/reki/releases) · [构建记录](https://github.com/lirumao/reki/actions/workflows/ci.yml)
 
@@ -12,7 +12,7 @@
 
 ## 操作
 
-- 左右滑动翻月。点年月跳转，双击回到本月。
+- 左右滑动翻月。点年月后横滑年份或轻点相邻年份，再点月份跳转，双击回到本月。
 - 长按约 400 毫秒后松开新建，滑到另一日期再松开可双向跨周选取。
 - 点色带编辑或查看节日。点日期或 +N 查看所有事项，圆圈切换完成，左滑移除后可撤销。
 - 点年月导入或导出 JSON。导入按 ID 合并，重复 ID 以备份为准。文件为明文，请妥善保管。
@@ -47,7 +47,7 @@ base64 < "$HOME/reki.jks" | tr -d '\n' | gh secret set ANDROID_KEYSTORE_BASE64 -
 
 在 GitHub 仓库 Settings → Secrets and variables → Actions → New repository secret 中分别添加 ANDROID_KEYSTORE_PASSWORD（库密码）、ANDROID_KEY_ALIAS（reki）和 ANDROID_KEY_PASSWORD（别名密码）。不要提交密码或密钥。本地正式构建设置 REKI_KEYSTORE 为绝对路径，并设置后三项环境变量。
 
-正式标签缺少签名会失败。配置后请长期沿用同一密钥，Nightly 和正式版共享应用 ID 和数据。未配置时只生成带 .test 包名后缀和 -test 版本标识的调试签名测试包。临时签名在不同运行器间不稳定，可能需要备份、卸载再安装。长期使用前应配置持久签名。
+正式标签缺少签名会失败。配置后请长期沿用同一密钥，Nightly 和正式版共享应用 ID 和数据。未配置时只生成带 .test.preview11 包名后缀和 -test 版本标识的调试签名测试包。临时签名在不同运行器间不稳定，可能需要备份、卸载再安装。长期使用前应配置持久签名。
 
 ## 中国大陆节假日
 

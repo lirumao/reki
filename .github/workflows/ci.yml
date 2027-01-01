@@ -60,7 +60,7 @@ jobs:
             echo '已使用仓库签名配置。' > dist/channel.txt
           else
             [[ "$GITHUB_REF_TYPE" != tag ]] || { echo 'Missing production signing secrets'; exit 1; }
-            echo '测试 APK · 临时调试签名，可能无法覆盖安装，请先导出备份。' > dist/channel.txt
+            echo '测试 APK · 与 1.0 测试版并排安装，数据独立。临时签名，更新前请备份。' > dist/channel.txt
           fi
           args=(--release --build-number="$GITHUB_RUN_NUMBER")
           flutter build apk "${args[@]}"

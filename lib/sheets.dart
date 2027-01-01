@@ -1,3 +1,5 @@
+import 'package:flutter/cupertino.dart'
+    show CupertinoDatePicker, CupertinoDatePickerMode;
 import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -6,7 +8,7 @@ import 'model.dart';
 import 'store.dart';
 
 bool dark(BuildContext c) => Theme.of(c).brightness == Brightness.dark;
-Color muted(BuildContext c) => Color(dark(c) ? 0xffaaafa7 : 0xff92948e);
+Color muted(BuildContext c) => Color(dark(c) ? 0xffaaafa7 : 0xff8e8e93);
 List<Color> palette(BuildContext c) =>
     (dark(c)
             ? [
@@ -53,6 +55,7 @@ void openEvent(BuildContext c, Store store, Event e) {
 }
 
 Future<void> agenda(BuildContext context, Store store, int d) async {
+  HapticFeedback.lightImpact();
   final messenger = ScaffoldMessenger.of(context);
   await sheet(
     context,
@@ -156,30 +159,58 @@ Future<DateTime?> choose(BuildContext context, Store store, DateTime initial) {
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            DropdownButton<int>(
-              value: year,
-              underline: const SizedBox(),
-              menuMaxHeight: 300,
-              items: [
-                for (int i = 2000; i <= 2100; i++)
-                  DropdownMenuItem(value: i, child: Text('$i 年')),
-              ],
-              onChanged: (y) => set(() => year = y!),
-            ),
-            for (int i = 0; i < 12; i += 4)
+            YearStrip(initial.year, (y) => set(() => year = y)),
+            const SizedBox(height: 14),
+            for (int row = 0; row < 3; row++)
               Row(
                 children: [
-                  for (int j = 1; j <= 4; j++)
+                  for (int col = 1; col <= 4; col++)
                     Expanded(
-                      child: TextButton(
-                        onPressed: () =>
-                            Navigator.pop(c, DateTime.utc(year, i + j)),
-                        child: Text('${i + j}月'),
+                      child: Builder(
+                        builder: (c) {
+                          final m = row * 4 + col;
+                          final active =
+                              year == initial.year && m == initial.month;
+                          return Semantics(
+                            button: true,
+                            selected: active,
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () {
+                                HapticFeedback.lightImpact();
+                                Navigator.pop(c, DateTime.utc(year, m));
+                              },
+                              child: Container(
+                                alignment: Alignment.center,
+                                margin: const EdgeInsets.all(5),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 13,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: active
+                                      ? Theme.of(c).colorScheme.onSurface
+                                      : null,
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
+                                child: Text(
+                                  '$m月',
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: active
+                                        ? FontWeight.w600
+                                        : FontWeight.w400,
+                                    color: active ? Colors.white : null,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        },
                       ),
                     ),
                 ],
               ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 18),
             Wrap(
               children: [
                 TextButton(
@@ -241,7 +272,7 @@ Future<DateTime?> choose(BuildContext context, Store store, DateTime initial) {
                 ),
               ],
             ),
-            Text(status),
+            if (status.isNotEmpty) Text(status),
           ],
         );
       },
@@ -274,12 +305,7 @@ Future<void> edit(
           });
           Widget dateButton(bool start) => TextButton(
             onPressed: () async {
-              final d = await showDatePicker(
-                context: c,
-                initialDate: date(start ? a : b),
-                firstDate: DateTime(1999),
-                lastDate: DateTime(2101, 12, 31),
-              );
+              final d = await pickValue(c, date(start ? a : b), false);
               if (d == null || !c.mounted) return;
               change(() {
                 if (start) {
@@ -297,14 +323,18 @@ Future<void> edit(
             final t = start ? from : to;
             return TextButton(
               onPressed: () async {
-                final d = await showTimePicker(
-                  context: c,
-                  initialTime: t == null
-                      ? TimeOfDay.now()
-                      : TimeOfDay(
-                          hour: int.parse(t.substring(0, 2)),
-                          minute: int.parse(t.substring(3)),
+                final d = await pickValue(
+                  c,
+                  t == null
+                      ? DateTime.now()
+                      : DateTime(
+                          2020,
+                          1,
+                          1,
+                          int.parse(t.substring(0, 2)),
+                          int.parse(t.substring(3)),
                         ),
+                  true,
                 );
                 if (d == null || !c.mounted) return;
                 final v =
@@ -436,6 +466,7 @@ Future<void> edit(
                             ),
                           );
                           dirty = false;
+                          HapticFeedback.mediumImpact();
                           if (c.mounted) Navigator.pop(c, true);
                         } catch (_) {
                           if (c.mounted) set(() => error = '保存失败，请重试');
@@ -469,4 +500,107 @@ Future<void> edit(
     );
     if (discard == true) return;
   }
+}
+
+Future<DateTime?> pickValue(BuildContext context, DateTime initial, bool time) {
+  FocusScope.of(context).unfocus();
+  HapticFeedback.lightImpact();
+  var value = initial;
+  return sheet<DateTime>(
+    context,
+    Builder(
+      builder: (c) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            height: 196,
+            child: CupertinoDatePicker(
+              backgroundColor: Colors.white,
+              initialDateTime: initial,
+              mode: time
+                  ? CupertinoDatePickerMode.time
+                  : CupertinoDatePickerMode.date,
+              minimumYear: 1999,
+              maximumYear: 2101,
+              use24hFormat: true,
+              onDateTimeChanged: (v) {
+                value = v;
+                HapticFeedback.selectionClick();
+              },
+            ),
+          ),
+          TextButton(
+            onPressed: () {
+              HapticFeedback.lightImpact();
+              Navigator.pop(c, value);
+            },
+            child: const Text('确定'),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class YearStrip extends StatefulWidget {
+  final int initial;
+  final ValueChanged<int> onChanged;
+  const YearStrip(this.initial, this.onChanged, {super.key});
+  @override
+  State<YearStrip> createState() => _YearStripState();
+}
+
+class _YearStripState extends State<YearStrip> {
+  late int selected = widget.initial - 2000;
+  late final pages = PageController(
+    initialPage: selected,
+    viewportFraction: 1 / 3,
+  );
+  @override
+  void dispose() {
+    pages.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: 64,
+    child: PageView.builder(
+      controller: pages,
+      itemCount: 101,
+      onPageChanged: (i) {
+        if (i == selected) return;
+        HapticFeedback.selectionClick();
+        setState(() => selected = i);
+        widget.onChanged(2000 + i);
+      },
+      itemBuilder: (c, i) => GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          if (MediaQuery.disableAnimationsOf(c)) {
+            pages.jumpToPage(i);
+          } else {
+            pages.animateToPage(
+              i,
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+            );
+          }
+        },
+        child: Center(
+          child: FittedBox(
+            child: Text(
+              '${2000 + i}',
+              style: TextStyle(
+                fontSize: i == selected ? 30 : 18,
+                letterSpacing: -.7,
+                fontWeight: i == selected ? FontWeight.w600 : FontWeight.w400,
+                color: i == selected ? null : muted(context),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }

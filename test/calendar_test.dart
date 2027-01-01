@@ -69,6 +69,14 @@ void main() {
   testWidgets('月历渲染与手势', (t) async {
     t.view.devicePixelRatio = 1;
     t.view.physicalSize = const Size(390, 844);
+    final haptics = <String>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'HapticFeedback.vibrate') {
+            haptics.add(call.arguments as String);
+          }
+          return null;
+        });
     final d = parse('2027-04-01');
     expect(store.official.singleWhere((e) => e.has(d + 4)).title, '清明节');
     await store.merge([
@@ -102,6 +110,22 @@ void main() {
     await t.flingFrom(first, const Offset(-300, 0), 800);
     await t.pumpAndSettle();
     expect(find.textContaining('05', findRichText: true), findsWidgets);
+    expect(haptics, contains('HapticFeedbackType.mediumImpact'));
+    expect(haptics.last, 'HapticFeedbackType.selectionClick');
+    await t.tap(find.textContaining('2027', findRichText: true).first);
+    await t.pump(const Duration(milliseconds: 350));
+    await t.pumpAndSettle();
+    expect(find.byType(DropdownButton<int>), findsNothing);
+    await t.tap(find.text('2028'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('8月'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('2028', findRichText: true), findsWidgets);
+    await t.tap(find.text('16'));
+    await t.pumpAndSettle();
+    expect(haptics.last, 'HapticFeedbackType.lightImpact');
+    await t.tapAt(const Offset(20, 90));
+    await t.pumpAndSettle();
     t.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
     t.platformDispatcher.textScaleFactorTestValue = 1.8;
     for (final size in [
@@ -112,6 +136,10 @@ void main() {
       t.view.physicalSize = size;
       await t.pumpAndSettle();
       expect(t.takeException(), isNull);
+      expect(
+        Theme.of(t.element(find.byType(Scaffold))).scaffoldBackgroundColor,
+        Colors.white,
+      );
     }
   });
   testWidgets('单日长按、编辑、点按完成、左滑撤销和溢出数量', (t) async {

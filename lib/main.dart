@@ -43,8 +43,8 @@ class _RekiState extends State<Reki> {
   }
 
   ThemeData theme(bool dark) {
-    final bg = Color(dark ? 0xff191b1a : 0xfffaf9f7),
-        ink = Color(dark ? 0xffe9ebe6 : 0xff242624);
+    final bg = Color(dark ? 0xff191b1a : 0xffffffff),
+        ink = Color(dark ? 0xffe9ebe6 : 0xff1c1c1e);
     final scheme = ColorScheme.fromSeed(
       seedColor: ink,
       brightness: dark ? Brightness.dark : Brightness.light,
@@ -53,9 +53,50 @@ class _RekiState extends State<Reki> {
       fontFamily: widget.fontFamily,
       colorScheme: scheme,
       scaffoldBackgroundColor: bg,
+      splashFactory: NoSplash.splashFactory,
+      highlightColor: Colors.transparent,
+      canvasColor: bg,
+      dialogTheme: DialogThemeData(
+        backgroundColor: bg,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: ink,
+          foregroundColor: bg,
+          minimumSize: const Size(48, 50),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          textStyle: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          textStyle: const TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w500,
+            letterSpacing: 0,
+          ),
+        ),
+      ),
+      listTileTheme: const ListTileThemeData(
+        contentPadding: EdgeInsets.symmetric(horizontal: 4),
+        horizontalTitleGap: 10,
+      ),
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: bg,
-        modalBarrierColor: Colors.black26,
+        modalBarrierColor: const Color(0x38000000),
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        modalElevation: 0,
+        dragHandleColor: const Color(0xffd1d1d6),
+        dragHandleSize: const Size(38, 4),
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        ),
       ),
     );
   }
@@ -64,7 +105,7 @@ class _RekiState extends State<Reki> {
   Widget build(BuildContext context) => MaterialApp(
     debugShowCheckedModeBanner: false,
     theme: theme(false),
-    darkTheme: theme(true),
+    themeMode: ThemeMode.light,
     locale: const Locale('zh', 'CN'),
     supportedLocales: const [Locale('zh', 'CN')],
     localizationsDelegates: GlobalMaterialLocalizations.delegates,

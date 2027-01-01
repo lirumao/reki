@@ -41,8 +41,12 @@ class _CalendarState extends State<Calendar> {
                 Align(
                   alignment: Alignment.centerLeft,
                   child: GestureDetector(
-                    onDoubleTap: () => controller.jumpToPage(index(widget.now)),
+                    onDoubleTap: () {
+                      HapticFeedback.lightImpact();
+                      controller.jumpToPage(index(widget.now));
+                    },
                     onTap: () async {
+                      HapticFeedback.lightImpact();
                       final target = await choose(context, widget.store, m);
                       if (target != null && mounted) {
                         controller.jumpToPage(index(target));
@@ -59,16 +63,16 @@ class _CalendarState extends State<Calendar> {
                         TextSpan(
                           text: m.month.toString().padLeft(2, '0'),
                           style: TextStyle(
-                            fontSize: compact ? 27 : 48,
+                            fontSize: compact ? 28 : 46,
                             fontWeight: FontWeight.w500,
-                            letterSpacing: -2,
+                            letterSpacing: -1.6,
                           ),
                           children: [
                             TextSpan(
                               text: '  /  ${m.year}',
                               style: TextStyle(
-                                fontSize: compact ? 14 : 18,
-                                letterSpacing: 0.5,
+                                fontSize: compact ? 14 : 17,
+                                letterSpacing: 0,
                                 fontWeight: FontWeight.w400,
                                 color: muted(context),
                               ),
@@ -102,7 +106,12 @@ class _CalendarState extends State<Calendar> {
                     builder: (context, _) => PageView.builder(
                       controller: controller,
                       itemCount: 1212,
-                      onPageChanged: (i) => setState(() => page = i),
+                      onPageChanged: (i) {
+                        if (i != page) {
+                          HapticFeedback.selectionClick();
+                          setState(() => page = i);
+                        }
+                      },
                       itemBuilder: (_, i) => Grid(
                         month(i),
                         day(widget.now),
@@ -242,6 +251,10 @@ class _GridState extends State<Grid> {
                                         '${date(start + j).day}',
                                         style: TextStyle(
                                           fontSize: 17,
+                                          letterSpacing: -.35,
+                                          fontFeatures: const [
+                                            FontFeature.tabularFigures(),
+                                          ],
                                           fontWeight: FontWeight.w500,
                                           color: start + j == widget.today
                                               ? Theme.of(

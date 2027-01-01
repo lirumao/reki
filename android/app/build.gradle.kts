@@ -38,7 +38,7 @@ android {
         release {
             signingConfig = signingConfigs.getByName(if (hasKey) "production" else "debug")
             if (!hasKey) {
-                applicationIdSuffix = ".test"
+                applicationIdSuffix = ".test.preview11"
                 versionNameSuffix = "-test"
             }
         }
