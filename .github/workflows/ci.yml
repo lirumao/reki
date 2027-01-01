@@ -62,7 +62,7 @@ jobs:
             [[ "$GITHUB_REF_TYPE" != tag ]] || { echo 'Missing production signing secrets'; exit 1; }
             echo '测试 APK · 临时调试签名，可能无法覆盖安装，请先导出备份。' > dist/channel.txt
           fi
-          args=(--release --no-pub --build-number="$GITHUB_RUN_NUMBER")
+          args=(--release --build-number="$GITHUB_RUN_NUMBER")
           flutter build apk "${args[@]}"
           cp build/app/outputs/flutter-apk/app-release.apk dist/reki-universal.apk
           flutter build apk "${args[@]}" --split-per-abi
