@@ -88,7 +88,7 @@ Future<void> agenda(BuildContext context, Store store, int d) async {
                     child: Text('移除'),
                   ),
                   confirmDismiss: (_) async {
-                    await HapticFeedback.lightImpact();
+                    HapticFeedback.lightImpact();
                     await store.remove(e);
                     if (c.mounted) Navigator.pop(c);
                     messenger

@@ -32,7 +32,7 @@ void main() {
   late Directory dir;
   late Store store;
   setUpAll(() async {
-    final loader = FontLoader('Ahem')
+    final loader = FontLoader('CalendarTest')
       ..addFont(
         File(
           'test/fonts/calendar.otf',
@@ -78,7 +78,9 @@ void main() {
       Event('4', '体检', d + 8, d + 8, color: 3),
       Event('5', '摄影展', d + 17, d + 19, color: 2),
     ]);
-    await t.pumpWidget(Reki(store, now: date(d + 7)));
+    await t.pumpWidget(
+      Reki(store, fontFamily: 'CalendarTest', now: date(d + 7)),
+    );
     await t.pumpAndSettle();
     await expectLater(find.byType(Scaffold), matchesGoldenFile('month.png'));
     final first = t.getCenter(find.text('12'));
@@ -111,5 +113,47 @@ void main() {
       await t.pumpAndSettle();
       expect(t.takeException(), isNull);
     }
+  });
+  testWidgets('单日长按、编辑、点按完成、左滑撤销和溢出数量', (t) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(390, 844);
+    final d = parse('2027-04-12');
+    await t.pumpWidget(Reki(store, fontFamily: 'CalendarTest', now: date(d)));
+    await t.pumpAndSettle();
+    await t.longPress(find.text('12'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextFormField), '取花');
+    await t.tap(find.text('完成'));
+    await t.pumpAndSettle();
+    expect(store.items.single.end, d);
+    await t.tap(find.text('取花'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextFormField), '读书');
+    await t.tap(find.text('完成'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('12'));
+    await t.pumpAndSettle();
+    await t.tap(find.byIcon(Icons.circle_outlined));
+    await t.pumpAndSettle();
+    expect(store.items.single.done, true);
+    await t.timedDrag(
+      find.byType(Dismissible),
+      const Offset(-300, 0),
+      const Duration(milliseconds: 400),
+    );
+    await t.pumpAndSettle();
+    expect(store.items, isEmpty);
+    await t.tap(find.text('撤销'));
+    await t.pumpAndSettle();
+    expect(store.items.single.title, '读书');
+    await store.merge([for (int i = 0; i < 7; i++) Event('t$i', '任务$i', d, d)]);
+    await t.pumpAndSettle();
+    final count = find.textContaining('+');
+    expect(count, findsOneWidget);
+    final visible = find.textContaining('任务').evaluate().length + 1;
+    expect(t.widget<Text>(count).data, '+${8 - visible}');
+    await t.tap(count);
+    await t.pumpAndSettle();
+    expect(find.byType(Dismissible), findsNWidgets(8));
   });
 }

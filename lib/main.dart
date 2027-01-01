@@ -19,7 +19,8 @@ Future<void> main() async {
 class Reki extends StatefulWidget {
   final Store store;
   final DateTime? now;
-  const Reki(this.store, {super.key, this.now});
+  final String? fontFamily;
+  const Reki(this.store, {super.key, this.now, this.fontFamily});
   @override
   State<Reki> createState() => _RekiState();
 }
@@ -49,6 +50,7 @@ class _RekiState extends State<Reki> {
       brightness: dark ? Brightness.dark : Brightness.light,
     ).copyWith(surface: bg, onSurface: ink, primary: ink);
     return ThemeData(
+      fontFamily: widget.fontFamily,
       colorScheme: scheme,
       scaffoldBackgroundColor: bg,
       bottomSheetTheme: BottomSheetThemeData(
